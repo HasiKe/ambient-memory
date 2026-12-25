@@ -61,10 +61,10 @@ No tool writes or exports in bulk. Result size is capped per call. Every call is
 1. Concept and architecture (this file).
 2. Prototype: audio file in, diarized transcript in SQLite, MCP tool and CLI to query.
 3. Live microphone with VAD, pause switch and indicator.
-4. License (MIT or Apache-2.0, to be decided by the owner), English docs, packaging. Publishing only after explicit approval.
+4. License: Apache-2.0 (decided by the owner, see LICENSE). English docs, packaging.
 
 ## Open questions
 
 - Hardware: current host has 4 cores, no GPU. Whisper small/base on CPU is realistic for near-real-time? To be measured in step 2.
 - Where to record: one room mic vs. phone/laptop client streaming to the server.
-- License choice and project name.
+- Project name.
