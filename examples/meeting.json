@@ -1,0 +1,6 @@
+[
+  {"start": 0.0, "end": 4.2, "speaker": "me", "text": "Did you get the invoice from the garage yet?"},
+  {"start": 4.6, "end": 8.9, "speaker": "speaker_1", "text": "Yes, it came this morning. It is two hundred and forty euros."},
+  {"start": 9.5, "end": 13.0, "speaker": "me", "text": "That is more than the quote. Let us ask them about the extra hour."},
+  {"start": 13.4, "end": 17.8, "speaker": "speaker_1", "text": "Agreed. I will call them on Monday and send you the summary."}
+]

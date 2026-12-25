@@ -1,2 +1,13 @@
 __pycache__/
 *.pyc
+*.egg-info/
+build/
+dist/
+.venv/
+# transcripts and audio are private: never commit them
+*.db
+*.db-journal
+*.wav
+*.mp3
+*.flac
+*.m4a

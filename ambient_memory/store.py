@@ -1,4 +1,5 @@
-"""SQLite + FTS5 store for transcript segments. Stdlib only."""
+"""SQLite + FTS5 store for transcript segments. Python standard library only."""
+import os
 import sqlite3
 import time
 
@@ -24,12 +25,32 @@ END;
 
 
 class Store:
+    """A single-file transcript store. Use ``Store()`` for an in-memory one (tests)."""
+
     def __init__(self, path=":memory:"):
+        if path != ":memory:":
+            _create_private(path)
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
-        self.db.executescript(SCHEMA)
+        try:
+            self.db.executescript(SCHEMA)
+        except sqlite3.OperationalError as e:  # e.g. SQLite built without FTS5
+            self.db.close()
+            raise RuntimeError(f"cannot initialise the store ({e}); SQLite with FTS5 is required") from e
+
+    def close(self):
+        self.db.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
 
     def add(self, ts, text, speaker="unknown", duration=0.0, source=""):
+        """Store one segment. ``ts`` is the unix start time (UTC seconds)."""
+        if not str(text).strip():
+            raise ValueError("text must not be empty")
         cur = self.db.execute(
             "INSERT INTO segments(ts,duration,speaker,text,source) VALUES(?,?,?,?,?)",
             (ts, duration, speaker, text, source))
@@ -78,3 +99,15 @@ class Store:
     def purge_older_than(self, days, now=None):
         now = time.time() if now is None else now
         return self.forget(until=now - days * 86400)
+
+
+def _create_private(path):
+    """Create the database file (and its directory) readable by the owner only.
+
+    Transcripts are private by nature, so the file is never created world-readable.
+    An existing file keeps whatever permissions its owner gave it.
+    """
+    folder = os.path.dirname(os.path.abspath(path))
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    if not os.path.exists(path):
+        os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))

@@ -1,6 +1,12 @@
-"""CLI: import a JSON transcript, search, recent, forget."""
-import argparse, json, os, sys, time
+"""Command line interface: import a transcript, search it, show recent lines, forget."""
+import argparse
+import json
+import os
+import sys
+import time
 from datetime import datetime
+
+from . import __version__
 from .store import Store
 
 DEFAULT_DB = os.path.expanduser("~/.local/share/ambient-memory/memory.db")
@@ -12,38 +18,86 @@ def fmt(r):
 
 
 def import_json(store, path, start):
-    """Transcript JSON: [{"start": sec, "end": sec, "speaker": "A", "text": "..."}]"""
+    """Import a transcript: ``[{"start": sec, "end": sec, "speaker": "A", "text": "..."}]``.
+
+    ``start`` is the unix time that second 0 of the transcript corresponds to.
+    The whole file is validated first, so a broken file imports nothing.
+    """
     with open(path, encoding="utf-8") as f:
         items = json.load(f)
-    for it in items:
-        store.add(start + float(it["start"]), it["text"], it.get("speaker", "unknown"),
-                  float(it.get("end", it["start"])) - float(it["start"]), os.path.basename(path))
-    return len(items)
+    if not isinstance(items, list):
+        raise ValueError("the file must contain a JSON list of segments")
+    rows = []
+    for n, it in enumerate(items, 1):
+        try:
+            begin = float(it["start"])
+            end = float(it.get("end", begin))
+            text = str(it["text"])
+            if not text.strip():
+                raise ValueError("empty text")
+            rows.append((start + begin, text, str(it.get("speaker", "unknown")), max(0.0, end - begin)))
+        except (KeyError, TypeError, ValueError, AttributeError) as e:
+            raise ValueError(f"segment {n}: need numeric 'start' and non-empty 'text' ({e})") from e
+    source = os.path.basename(path)
+    for ts, text, speaker, duration in rows:
+        store.add(ts, text, speaker, duration, source)
+    return len(rows)
+
+
+def build_parser():
+    p = argparse.ArgumentParser(prog="ambient-memory", description="Local, query-only conversation memory.")
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    p.add_argument("--db", default=DEFAULT_DB, help="database file (default: %(default)s)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    i = sub.add_parser("import", help="import a transcript JSON file")
+    i.add_argument("file")
+    i.add_argument("--start", type=float, default=None, help="unix time of second 0 (default: now)")
+
+    s = sub.add_parser("search", help="keyword search")
+    s.add_argument("query")
+    s.add_argument("--speaker")
+    s.add_argument("--since-minutes", type=float, help="only the last N minutes")
+    s.add_argument("--limit", type=int, default=20)
+
+    r = sub.add_parser("recent", help="show the last N minutes")
+    r.add_argument("--minutes", type=float, default=10)
+    r.add_argument("--speaker")
+
+    f = sub.add_parser("forget", help="delete stored segments")
+    f.add_argument("--all", action="store_true", help="delete everything")
+    f.add_argument("--last-minutes", type=float, help="delete the last N minutes")
+    f.add_argument("--older-than-days", type=float, help="delete everything older than N days (retention)")
+    return p
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="ambient-memory")
-    p.add_argument("--db", default=DEFAULT_DB)
-    sub = p.add_subparsers(dest="cmd", required=True)
-    i = sub.add_parser("import"); i.add_argument("file"); i.add_argument("--start", type=float, default=None)
-    s = sub.add_parser("search"); s.add_argument("query"); s.add_argument("--speaker"); s.add_argument("--limit", type=int, default=20)
-    r = sub.add_parser("recent"); r.add_argument("--minutes", type=float, default=10); r.add_argument("--speaker")
-    f = sub.add_parser("forget"); f.add_argument("--all", action="store_true"); f.add_argument("--last-minutes", type=float)
-    a = p.parse_args(argv)
-    if a.db != ":memory:":
-        os.makedirs(os.path.dirname(a.db), exist_ok=True)
-    st = Store(a.db)
-    if a.cmd == "import":
-        n = import_json(st, a.file, a.start if a.start is not None else time.time())
-        print(f"{n} segments imported")
-    elif a.cmd == "search":
-        for r_ in st.search(a.query, a.speaker, limit=a.limit): print(fmt(r_))
-    elif a.cmd == "recent":
-        for r_ in st.recent(a.minutes, a.speaker): print(fmt(r_))
-    elif a.cmd == "forget":
-        if a.all: print(st.forget(), "deleted")
-        elif a.last_minutes: print(st.forget(since=time.time() - a.last_minutes * 60), "deleted")
-        else: print("use --all or --last-minutes N", file=sys.stderr); return 2
+    a = build_parser().parse_args(argv)
+    try:
+        with Store(a.db) as st:
+            if a.cmd == "import":
+                n = import_json(st, a.file, a.start if a.start is not None else time.time())
+                print(f"{n} segments imported")
+            elif a.cmd == "search":
+                since = time.time() - a.since_minutes * 60 if a.since_minutes is not None else None
+                for row in st.search(a.query, a.speaker, since=since, limit=a.limit):
+                    print(fmt(row))
+            elif a.cmd == "recent":
+                for row in st.recent(a.minutes, a.speaker):
+                    print(fmt(row))
+            elif a.cmd == "forget":
+                if a.all:
+                    print(st.forget(), "deleted")
+                elif a.last_minutes is not None:
+                    print(st.forget(since=time.time() - a.last_minutes * 60), "deleted")
+                elif a.older_than_days is not None:
+                    print(st.purge_older_than(a.older_than_days), "deleted")
+                else:
+                    print("forget needs --all, --last-minutes N or --older-than-days N", file=sys.stderr)
+                    return 2
+    except (OSError, ValueError, RuntimeError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
     return 0
 
 
