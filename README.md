@@ -1,6 +1,5 @@
 # ambient-memory
 
-[![tests](https://github.com/HasiKe/ambient-memory/actions/workflows/tests.yml/badge.svg)](https://github.com/HasiKe/ambient-memory/actions/workflows/tests.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![Status: pre-alpha](https://img.shields.io/badge/status-pre--alpha-orange.svg)
 
@@ -116,7 +115,7 @@ This tool records speech. Treat that seriously.
 python -m unittest discover -s tests -v
 ```
 
-The core uses only the Python standard library. Tests run on Python 3.10 to 3.13 in CI. Issues and pull requests are welcome, especially about privacy design, speaker recognition and agent integrations. If you add a feature, add a test, and keep test data invented.
+The core uses only the Python standard library. The tests are verified on Python 3.12; a GitHub Actions workflow for 3.10 to 3.13 is included. Issues and pull requests are welcome, especially about privacy design, speaker recognition and agent integrations. If you add a feature, add a test, and keep test data invented.
 
 ## License
 
