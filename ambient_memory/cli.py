@@ -54,6 +54,12 @@ def build_parser():
     i.add_argument("file")
     i.add_argument("--start", type=float, default=None, help="unix time of second 0 (default: now)")
 
+    t = sub.add_parser("transcribe", help="transcribe an audio file locally (needs the [audio] extra)")
+    t.add_argument("file")
+    t.add_argument("--model", default="tiny", help="whisper model size (default: tiny)")
+    t.add_argument("--language", default=None)
+    t.add_argument("--speaker", default="unknown")
+    t.add_argument("--start", type=float, default=None, help="unix time the recording began (default: now)")
     s = sub.add_parser("search", help="keyword search")
     s.add_argument("query")
     s.add_argument("--speaker")
@@ -78,6 +84,10 @@ def main(argv=None):
             if a.cmd == "import":
                 n = import_json(st, a.file, a.start if a.start is not None else time.time())
                 print(f"{n} segments imported")
+            elif a.cmd == "transcribe":
+                from .transcribe import transcribe_file
+                n, dur, wall = transcribe_file(st, a.file, a.start, a.model, a.language, a.speaker)
+                print(f"{n} segments stored ({dur:.1f}s audio in {wall:.1f}s)")
             elif a.cmd == "search":
                 since = time.time() - a.since_minutes * 60 if a.since_minutes is not None else None
                 for row in st.search(a.query, a.speaker, since=since, limit=a.limit):

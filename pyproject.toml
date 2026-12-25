@@ -21,7 +21,12 @@ classifiers = [
 Homepage = "https://github.com/HasiKe/ambient-memory"
 Issues = "https://github.com/HasiKe/ambient-memory/issues"
 
+[project.optional-dependencies]
+audio = ["faster-whisper>=1.0", "av>=14,<16"]
+mcp = ["mcp>=1.2,<2"]
+
 [project.scripts]
+ambient-memory-mcp = "ambient_memory.mcp_server:main"
 ambient-memory = "ambient_memory.cli:main"
 
 [tool.setuptools]

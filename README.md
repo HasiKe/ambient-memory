@@ -120,3 +120,13 @@ The core uses only the Python standard library. The tests are verified on Python
 ## License
 
 [Apache-2.0](LICENSE)
+
+## Optional extras (step 3, work in progress)
+
+```
+pip install -e '.[audio,mcp]'
+ambient-memory transcribe meeting.wav --speaker anna --language en   # local faster-whisper, CPU
+ambient-memory-mcp                                                   # MCP server (stdio): search_conversations, recent_conversations
+```
+
+Everything stays on the machine. The MCP tools only answer queries; nothing is pushed into the agent's context. Speaker diarization is not implemented yet (the `--speaker` label is set by hand). The `av>=14,<16` pin works around a faster-whisper incompatibility with PyAV 19.
