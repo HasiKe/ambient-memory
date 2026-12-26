@@ -13,7 +13,7 @@ Voice assistants are forgetful. You talk to one, and it has no idea what you wer
 
 Lookup, not surveillance. Works with any agent that can call a command line tool or an MCP server.
 
-> **Status: pre-alpha.** The storage and query core, offline transcription of audio files, speaker recognition and a lookup-only MCP server work today (see below). Live microphone capture is designed but **not built yet**. See the [roadmap](#roadmap).
+> **Status: pre-alpha.** The storage and query core, offline transcription of audio files, speaker recognition and a lookup-only MCP server work today (see below). Live capture (`ambient-memory live start`) exists but is only tested with replayed synthetic speech. See the [roadmap](#roadmap).
 
 ## What works today
 
@@ -99,6 +99,22 @@ This tool records speech. Treat that seriously.
 - **Consent.** Recording other people without their knowledge may be illegal or need their consent, depending on where you live. This project is meant for your own space and for conversations where everyone knows. Using it lawfully is your responsibility.
 - **Test data** in this repository is invented. Never commit real recordings or transcripts of other people. `.gitignore` excludes databases and audio files for that reason.
 
+## Live capture
+
+```sh
+ambient-memory live start            # microphone via ALSA arecord, prints RECORDING on stderr
+ambient-memory live pause            # from another terminal or a hotkey: audio is discarded unprocessed
+ambient-memory live resume
+ambient-memory live status           # exit code 0 only while recording
+```
+
+Audio is cut into utterances by a simple loudness gate (`--threshold`), transcribed in memory
+and never written to disk. `control/status.json` next to the database is the recording
+indicator (`recording`, `paused`, `stopped`); a tray icon or LED script can watch it. A crashed
+process reads as `stopped` after 15 seconds. `--source stdin` takes raw 16 kHz mono S16_LE,
+for example `ffmpeg -i x.wav -ar 16000 -ac 1 -f s16le - | ambient-memory live start --source stdin`.
+Replayed files are stamped with the time they are processed. Live speaker labels are not wired in yet.
+
 ## Roadmap
 
 - [x] Concept and architecture
@@ -109,7 +125,7 @@ This tool records speech. Treat that seriously.
 - [x] MCP server with the read-only tools above
 - [ ] Audit log of every lookup
 - [ ] Evaluate speaker recognition on real, consented recordings and tune the thresholds
-- [ ] Live microphone with VAD, pause switch and recording indicator
+- [x] Live capture with energy VAD, pause switch and recording indicator (`live`; microphone via `arecord`, tested with replayed synthetic speech, not yet with a real microphone)
 - [ ] Optional encryption at rest (SQLCipher)
 - [ ] Packaging on PyPI
 

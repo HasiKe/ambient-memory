@@ -107,6 +107,18 @@ def build_parser():
     i = sub.add_parser("identify", help="score one recording against all profiles (nothing is stored)")
     i.add_argument("file")
 
+    lv = sub.add_parser("live", help="live capture with VAD, pause switch and recording indicator")
+    lv.add_argument("action", choices=["start", "pause", "resume", "status"])
+    lv.add_argument("--control-dir", default=None, help="pause/status directory (default: next to the database)")
+    lv.add_argument("--source", choices=["arecord", "stdin"], default="arecord",
+                    help="arecord = ALSA microphone, stdin = raw 16 kHz mono S16_LE (default: %(default)s)")
+    lv.add_argument("--device", default=None, help="ALSA device for arecord, e.g. plughw:0,0")
+    lv.add_argument("--model", default="tiny")
+    lv.add_argument("--language", default=None)
+    lv.add_argument("--speaker", default="unknown")
+    lv.add_argument("--threshold", type=float, default=500.0, help="VAD loudness gate, 0-32768 (default: %(default)s)")
+    lv.add_argument("--max-seconds", type=float, default=None, help="stop after this much audio (tests)")
+
     r = sub.add_parser("recent", help="show the last N minutes")
     r.add_argument("--minutes", type=float, default=10)
     r.add_argument("--speaker")
@@ -209,10 +221,48 @@ def cmd_identify(st, a):
     return 0
 
 
+def cmd_live(a):
+    from . import live
+    ctl = live.Control(a.control_dir or os.path.join(os.path.dirname(os.path.abspath(a.db)), "control"))
+    if a.action == "pause":
+        ctl.pause()
+        print("paused: running capture discards audio from now on")
+    elif a.action == "resume":
+        ctl.resume()
+        print("resumed")
+    elif a.action == "status":
+        s = ctl.read_status()
+        state = "paused" if s["state"] != "stopped" and ctl.paused() else s["state"]
+        print(f"state: {state}" + (f" (pid {s['pid']}, {s.get('stored', 0)} segments stored)"
+                                    if s["state"] != "stopped" else ""))
+        return 0 if state == "recording" else 1
+    return 0
+
+
+def run_live_cmd(st, a):
+    from . import live
+    ctl = live.Control(a.control_dir or os.path.join(os.path.dirname(os.path.abspath(a.db)), "control"))
+    frames = live.stream_frames(sys.stdin.buffer) if a.source == "stdin" else live.arecord_source(a.device)
+    transcribe = live.whisper_transcriber(a.model, a.language)
+    print("RECORDING (local only). Pause: ambient-memory live pause. Stop: Ctrl+C.", file=sys.stderr)
+    try:
+        n = live.run_live(st, frames, transcribe, ctl, live.Segmenter(threshold=a.threshold),
+                          speaker=a.speaker, max_seconds=a.max_seconds,
+                          on_event=lambda kind, text: print(f"  {text}", file=sys.stderr))
+    except KeyboardInterrupt:
+        n = None
+    print("stopped" + (f", {n} segments stored" if n is not None else ""), file=sys.stderr)
+    return 0
+
+
 def main(argv=None):
     a = build_parser().parse_args(argv)
     try:
+        if a.cmd == "live" and a.action != "start":
+            return cmd_live(a)
         with Store(a.db) as st:
+            if a.cmd == "live":
+                return run_live_cmd(st, a)
             if a.cmd == "import":
                 n = import_json(st, a.file, a.start if a.start is not None else time.time())
                 print(f"{n} segments imported")
