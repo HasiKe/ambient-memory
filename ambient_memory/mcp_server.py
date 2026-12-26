@@ -39,8 +39,8 @@ def speakers_text(store):
         return "no speakers yet"
     def day(ts):
         return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M")
-    return "\n".join(f"{r['speaker']}: {r['segments']} segments, {day(r['first_ts'])} to {day(r['last_ts'])}"
-                     for r in rows)
+    return "\n".join(f"{r['speaker']}: {r['segments']} segment{'s' if r['segments'] != 1 else ''}, "
+                     f"{day(r['first_ts'])} to {day(r['last_ts'])}" for r in rows)
 
 
 def build_server(db_path=None):

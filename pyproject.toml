@@ -24,6 +24,7 @@ Issues = "https://github.com/HasiKe/ambient-memory/issues"
 [project.optional-dependencies]
 audio = ["faster-whisper>=1.0", "av>=14,<16"]
 mcp = ["mcp>=1.2,<2"]
+speakers = ["sherpa-onnx>=1.12,<3", "numpy>=1.24"]
 
 [project.scripts]
 ambient-memory-mcp = "ambient_memory.mcp_server:main"

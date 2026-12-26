@@ -125,7 +125,7 @@ class McpTextTests(unittest.TestCase):
         self.assertEqual(who_text(st, "banana"), "no matches")
         self.assertEqual(who_text(st, "invoice", since_minutes=1.5).count("match"), 1)
         sp = speakers_text(st)
-        self.assertIn("anna: 1 segments", sp)
+        self.assertIn("anna: 1 segment,", sp)
         self.assertNotIn("0.1234", sp + out)
         self.assertEqual(speakers_text(Store()), "no speakers yet")
 

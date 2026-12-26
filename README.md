@@ -13,7 +13,7 @@ Voice assistants are forgetful. You talk to one, and it has no idea what you wer
 
 Lookup, not surveillance. Works with any agent that can call a command line tool or an MCP server.
 
-> **Status: pre-alpha.** The storage and query core works today (see below). Live microphone capture, speech recognition, speaker recognition and the MCP server are designed but **not built yet**. See the [roadmap](#roadmap).
+> **Status: pre-alpha.** The storage and query core, offline transcription of audio files, speaker recognition and a lookup-only MCP server work today (see below). Live microphone capture is designed but **not built yet**. See the [roadmap](#roadmap).
 
 ## What works today
 
@@ -71,7 +71,7 @@ The database defaults to `~/.local/share/ambient-memory/memory.db`, is created r
 1. **capture**: microphone (or an audio file) to 16 kHz mono chunks.
 2. **vad**: voice activity detection. Silence is dropped immediately and never stored.
 3. **asr**: on-device Whisper (faster-whisper or whisper.cpp) with timestamps.
-4. **diarization**: who said what. Speakers are anonymous clusters (`speaker_1`, ...). You can enrol your own voice once to get the label `me`. Other people stay anonymous.
+4. **diarization**: who said what. Speakers are anonymous clusters (`speaker_1`, ...) per recording. People who agreed to it can enrol a short voice sample and are then recognised by name; everyone else stays anonymous.
 5. **store**: SQLite with an FTS5 index. Raw audio is deleted after transcription by default.
 6. **query**: read-only CLI and MCP server on top of the store.
 7. **control**: pause and resume, status, purge, and a visible indicator while recording.
@@ -81,6 +81,8 @@ Building blocks being evaluated: [sherpa-onnx](https://github.com/k2-fsa/sherpa-
 ### Planned query tools (MCP and CLI, read-only)
 
 - `search(query, since?, until?, speaker?, limit?)` returns snippets with time, speaker and text.
+- `who_said(query, since?)` groups the matches by speaker ("who talked about the invoice?").
+- `list_speakers()` returns names with segment counts. Voice profiles are never returned.
 - `around(timestamp, window_minutes)` returns the conversation near a point in time.
 - `recent(minutes, speaker?)` returns the last N minutes.
 - `status()` returns recording state, store size and oldest entry.
@@ -102,9 +104,11 @@ This tool records speech. Treat that seriously.
 - [x] Concept and architecture
 - [x] Store: SQLite with FTS5, search with speaker and time filters, retention, deletion
 - [x] CLI: import, search, recent, forget
-- [ ] Transcribe an audio file with on-device Whisper and import it
-- [ ] Speaker labels (diarization), optional enrolment of your own voice
-- [ ] MCP server with the read-only tools above and an audit log
+- [x] Transcribe an audio file with on-device Whisper and import it
+- [x] Speaker labels (diarization) and opt-in voice profiles, "who said what" search
+- [x] MCP server with the read-only tools above
+- [ ] Audit log of every lookup
+- [ ] Evaluate speaker recognition on real, consented recordings and tune the thresholds
 - [ ] Live microphone with VAD, pause switch and recording indicator
 - [ ] Optional encryption at rest (SQLCipher)
 - [ ] Packaging on PyPI
@@ -115,18 +119,59 @@ This tool records speech. Treat that seriously.
 python -m unittest discover -s tests -v
 ```
 
-The core uses only the Python standard library. The tests are verified on Python 3.12; a GitHub Actions workflow for 3.10 to 3.13 is included. Issues and pull requests are welcome, especially about privacy design, speaker recognition and agent integrations. If you add a feature, add a test, and keep test data invented.
+The core uses only the Python standard library. A few tests use numpy when it is installed, and one end-to-end test with real models and synthetic speech runs only on request (see [docs/models.md](docs/models.md#test-audio)). The tests are verified on Python 3.12; a GitHub Actions workflow for 3.10 to 3.13 is included. Issues and pull requests are welcome, especially about privacy design, speaker recognition and agent integrations. If you add a feature, add a test, and keep test data invented.
 
 ## License
 
 [Apache-2.0](LICENSE)
 
-## Optional extras (step 3, work in progress)
+## Audio and speaker recognition (optional extras)
 
-```
-pip install -e '.[audio,mcp]'
-ambient-memory transcribe meeting.wav --speaker anna --language en   # local faster-whisper, CPU
-ambient-memory-mcp                                                   # MCP server (stdio): search_conversations, recent_conversations
+```sh
+pip install -e '.[audio,mcp,speakers]'      # faster-whisper, MCP server, sherpa-onnx
+ambient-memory models fetch                  # ~33 MB, pinned hashes, see docs/models.md
+
+ambient-memory enroll anna anna_sample.wav --consent     # a few seconds of only Anna speaking
+ambient-memory transcribe meeting.wav --language en --diarize
+ambient-memory who invoice                   # keyword matches grouped by speaker
+ambient-memory-mcp                           # MCP server (stdio)
 ```
 
-Everything stays on the machine. The MCP tools only answer queries; nothing is pushed into the agent's context. Speaker diarization is not implemented yet (the `--speaker` label is set by hand). The `av>=14,<16` pin works around a faster-whisper incompatibility with PyAV 19.
+```text
+$ ambient-memory who monday
+anna: 1 match
+  [2026-12-26 01:28:12] That is more than they, we should call them on Monday.
+```
+
+| Command | What it does |
+| --- | --- |
+| `models list` / `fetch` / `path` | Show, download (the only network use) and locate the speaker models. |
+| `transcribe FILE [--diarize] [--num-speakers N]` | Local Whisper (CPU). With `--diarize` every segment gets the speaker whose turn overlaps it most: an enrolled name or `speaker_1`, `speaker_2`, ... |
+| `enroll NAME FILE --consent [--add]` | Create a voice profile from at least 3 seconds of one person talking. `--add` averages in another sample. |
+| `speakers list` / `rename OLD NEW` / `remove NAME` / `forget NAME` | See profiles and who is in the store, relabel `speaker_1` to a real name afterwards, delete a profile, delete a speaker's segments. |
+| `diarize FILE` / `identify FILE` | Look at who speaks when, or score a recording against all profiles. Nothing is stored. |
+| `who QUERY` | Keyword matches grouped by speaker. |
+| `forget --all --profiles` | Delete everything including voice profiles (`--all` alone keeps profiles). |
+
+How it works: [pyannote segmentation 3.0](docs/models.md) finds who speaks when, a
+[3D-Speaker ERes2Net](docs/models.md) model turns speech into a voice vector, and a profile is the
+average of such vectors. A voice gets a name only if its cosine score reaches 0.55 and leads the
+second-best profile by 0.08, otherwise it stays `speaker_N`. Everything runs locally on the CPU
+through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). Licences, hashes and measured
+results are in [docs/models.md](docs/models.md).
+
+**Known limits.** The thresholds were tuned on a few synthetic voices and are not validated on
+real people, microphones or rooms. Overlapping speech is not separated, a transcript segment that
+spans two speakers gets the one who speaks longer, and unrecognised voices are anonymous per
+recording (`speaker_1` in one file is not linked to `speaker_1` in another). Voice recognition can
+be wrong: treat a label as a hint, not as proof. The `av>=14,<16` pin works around a faster-whisper
+incompatibility with PyAV 19.
+
+### Voice profiles are biometric data
+
+- A profile is a vector of numbers inside your database file (mode 600, directory 700). It is
+  never sent anywhere, never returned by the MCP tools, and the models run offline.
+- **Enrol only people who agreed.** `enroll` refuses to run without `--consent` for that reason.
+  In many places (for example under the EU GDPR) voice recognition of a person needs their explicit
+  consent, and they must be able to have the profile deleted: `ambient-memory speakers remove NAME`.
+- Recognition is opt-in per person. Without a profile, nobody is identified, only separated.
